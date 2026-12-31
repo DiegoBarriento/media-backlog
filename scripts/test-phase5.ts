@@ -75,7 +75,7 @@ check('PKCE: challenge do vetor RFC 7636', challenge === 'E9Melhoa2OwvFrEMTJguCH
 
 // 2. URLs de autorização
 const malUrl = malAuthorizeUrl({ clientId: 'CID', redirectUri: 'http://localhost:5173/', state: 's1', codeChallenge: 'CH' })
-check('MAL: URL com response_type=code, PKCE S256 e client_id', malUrl.includes('response_type=code') && malUrl.includes('code_challenge_method=S256') && malUrl.includes('client_id=CID') && malUrl.startsWith('https://myanimelist.net/v1/oauth2/authorize'))
+check('MAL: URL com response_type=code, PKCE plain (MAL não aceita S256) e client_id', malUrl.includes('response_type=code') && malUrl.includes('code_challenge_method=plain') && malUrl.includes('client_id=CID') && malUrl.startsWith('https://myanimelist.net/v1/oauth2/authorize'))
 const mdUrl = mangaDexAuthorizeUrl({ clientId: 'CID', redirectUri: 'http://localhost:5173/', state: 's1', codeChallenge: 'CH' })
 check('MangaDex: URL no domínio auth.mangadex.org', mdUrl.startsWith('https://auth.mangadex.org/realms/mangadex/protocol/openid-connect/auth'))
 const gUrl = googleAuthorizeUrl({ clientId: 'CID', redirectUri: 'http://localhost:5173/', state: 's1', codeChallenge: 'CH' })

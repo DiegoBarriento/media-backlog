@@ -19,6 +19,7 @@ export type MediaStatus =
   | 'PLANNED'
   | 'IN_PROGRESS'
   | 'COMPLETED'
+  | 'REVISITING'
   | 'ON_HOLD'
   | 'DROPPED'
 
@@ -91,6 +92,19 @@ export const STATUS_LABELS: Record<MediaStatus, Partial<Record<MediaType, string
     WEBNOVEL: 'Concluído',
     OTHER: 'Concluído',
   },
+  REVISITING: {
+    GAME: 'Jogando novamente',
+    BOOK: 'Relendo',
+    MOVIE: 'Assistindo novamente',
+    SERIES: 'Assistindo novamente',
+    ANIME: 'Assistindo novamente',
+    MANGA: 'Relendo',
+    COMIC: 'Relendo',
+    CARTOON: 'Assistindo novamente',
+    WEBTOON: 'Relendo',
+    WEBNOVEL: 'Relendo',
+    OTHER: 'Consumindo novamente',
+  },
   ON_HOLD: {
     GAME: 'Em pausa',
     BOOK: 'Em pausa',
@@ -123,6 +137,7 @@ export const STATUS_ORDER: MediaStatus[] = [
   'PLANNED',
   'IN_PROGRESS',
   'COMPLETED',
+  'REVISITING',
   'ON_HOLD',
   'DROPPED',
 ]
@@ -218,4 +233,44 @@ export interface MediaProvider {
 export function itemKey(item: Pick<BacklogItem, 'provider' | 'externalId' | 'title' | 'mediaType'>): string {
   if (item.externalId) return `${item.provider}:${item.externalId}`
   return `manual:${item.mediaType}:${item.title.trim().toLowerCase()}`
+}
+
+// ---------------------------------------------------------------------------
+// Plano de Mídias v2.0 — identidade central da obra.
+// A biblioteca central é a fonte da verdade; cada obra tem UMA identidade
+// interna, ligada a quantos identificadores externos existirem. Isso é o
+// que permite reconhecer a mesma obra em provedores diferentes sem criar
+// duplicados — e diferenciar anime de mangá, filme de série, remake de
+// original e temporadas diferentes (tipo + ano + criadores + ids externos).
+// ---------------------------------------------------------------------------
+
+/** Identificadores externos por provedor, ex.: { myanimelist: '5114', tmdb: 'movie:27205' }. */
+export type ExternalIds = Record<string, string>
+
+export interface WorkIdentity {
+  /** Chave interna estável: tipo + título canônico normalizado (+ ano, quando houver). */
+  key: string
+  mediaType: MediaType
+  canonicalTitle: string
+  altTitles: string[]
+  creators: string[]
+  year?: number
+  externalIds: ExternalIds
+  /** De onde veio cada identificador (provedor ou "manual"). */
+  sources: string[]
+}
+
+/** Registro de uma alteração/sincronização — histórico exigido pelo plano (§10/§12-18). */
+export interface SyncLogRecord {
+  id: string
+  at: string
+  workKey: string
+  title: string
+  provider: string
+  fromStatus?: MediaStatus
+  toStatus?: MediaStatus
+  action: 'apply' | 'keep' | 'manual' | 'skip'
+  origin: string
+  simulated: boolean
+  reason: string
 }

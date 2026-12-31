@@ -36,7 +36,7 @@ export function download(filename: string, content: string, mime: string): void 
 // Goodreads: colunas Title, Author, My Rating, Date Read, Bookshelves,
 //            Exclusive Shelf (read / currently-reading / to-read).
 // ---------------------------------------------------------------------------
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let cur = ''
@@ -60,7 +60,7 @@ function parseCsv(text: string): string[][] {
   return rows
 }
 
-const VALID_STATUS: MediaStatus[] = ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'ON_HOLD', 'DROPPED']
+const VALID_STATUS: MediaStatus[] = ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'REVISITING', 'ON_HOLD', 'DROPPED']
 
 export function parseImport(text: string, filename: string): BacklogItem[] {
   const now = new Date().toISOString()

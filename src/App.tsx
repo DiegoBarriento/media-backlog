@@ -25,8 +25,12 @@ import {
 import { buildHistoryRecord, mergeCandidates, normalizeTitle, type ImportCandidate } from './core/importer'
 import Integrations from './components/Integrations'
 import ImportPreview from './components/ImportPreview'
+import OwnLibraries from './components/OwnLibraries'
+import SyncPanel from './components/SyncPanel'
+import { identifyByName } from './core/identify'
+import { parseBackloggdJson, parseImdbCsv, parseNetflixCsv } from './core/exports-import'
 
-type Tab = 'backlog' | 'catalogo' | 'integracoes' | 'dados' | 'config'
+type Tab = 'backlog' | 'catalogo' | 'integracoes' | 'sincronizacao' | 'bibliotecas' | 'dados' | 'config'
 
 const EMPTY_FORM = {
   title: '',
@@ -210,17 +214,20 @@ export default function App() {
       setCatalogLoading(false)
       return
     }
-    const settled = await Promise.allSettled(usable.map((p) => p.search(q)))
-    const ok: NormalizedMedia[] = []
-    const failed: string[] = []
-    settled.forEach((r, i) => {
-      if (r.status === 'fulfilled') ok.push(...r.value)
-      else failed.push(usable[i].name)
-    })
+    // Identificação por nome (Plano de Mídias v2.0, §6): agrupa os
+    // resultados por obra e avisa quando há ambiguidade — nunca registra
+    // sozinho uma obra que pode ser outra.
+    const identified = await identifyByName(q, usable)
+    const ok = identified.groups.flatMap((g) => g.items)
+    const failed = identified.failedProviders
     setCatalogResults(ok.slice(0, 30))
     if (ok.length === 0) {
       setCatalogError(
         `Nenhum resultado${failed.length ? ` — falha em: ${failed.join(', ')}` : ''}. Tente outro termo ou cadastre manualmente.`,
+      )
+    } else if (identified.needsConfirmation) {
+      setMessage(
+        `Encontrei ${identified.groups.length} obra(s) parecida(s) com "${q}" — confira qual é a certa antes de adicionar.${failed.length ? ` Não verificado em: ${failed.join(', ')}.` : ''}`,
       )
     } else if (failed.length) {
       setMessage(`Alguns provedores falharam (${failed.join(', ')}), mas há ${ok.length} resultado(s) dos demais.`)
@@ -247,7 +254,40 @@ export default function App() {
     const reader = new FileReader()
     reader.onload = () => {
       try {
-        const imported = parseImport(String(reader.result ?? ''), file.name)
+        const text = String(reader.result ?? '')
+        const lower = file.name.toLowerCase()
+        // Importadores Nível B (Plano de Mídias v2.0, §2): exportações
+        // oficiais — Netflix, IMDb e Backloggd.
+        let imported: ReturnType<typeof parseImport>
+        if (lower.includes('viewingactivity')) {
+          imported = parseNetflixCsv(text).map((c) => ({
+            id: crypto.randomUUID(), provider: c.provider, externalId: c.externalId, mediaType: c.mediaType,
+            title: c.title, status: c.status, progressCurrent: c.progressCurrent ?? 0, progressTotal: c.progressTotal,
+            progressUnit: c.progressUnit, personalRating: c.personalRating, notes: c.notes, coverUrl: c.coverUrl,
+            externalUrl: c.externalUrl, creators: c.creators, year: c.year, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+          }))
+        } else if (lower.includes('watchlist') || lower.includes('imdb')) {
+          imported = parseImdbCsv(text).map((c) => ({
+            id: crypto.randomUUID(), provider: c.provider, externalId: c.externalId, mediaType: c.mediaType,
+            title: c.title, status: c.status, progressCurrent: c.progressCurrent ?? 0, progressTotal: c.progressTotal,
+            progressUnit: c.progressUnit, personalRating: c.personalRating, notes: c.notes, coverUrl: c.coverUrl,
+            externalUrl: c.externalUrl, creators: c.creators, year: c.year, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+          }))
+        } else if (lower.endsWith('.json')) {
+          try {
+            imported = parseImport(text, file.name)
+            if (imported.length === 0) throw new Error('vazio')
+          } catch {
+            imported = parseBackloggdJson(text).map((c) => ({
+              id: crypto.randomUUID(), provider: c.provider, externalId: c.externalId, mediaType: c.mediaType,
+              title: c.title, status: c.status, progressCurrent: c.progressCurrent ?? 0, progressTotal: c.progressTotal,
+              progressUnit: c.progressUnit, personalRating: c.personalRating, notes: c.notes, coverUrl: c.coverUrl,
+              externalUrl: c.externalUrl, creators: c.creators, year: c.year, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+            }))
+          }
+        } else {
+          imported = parseImport(text, file.name)
+        }
         const candidates: ImportCandidate[] = imported.map((i) => ({
           provider: i.provider,
           externalId: i.externalId ?? `file:${normalizeTitle(i.title)}`,
@@ -305,6 +345,8 @@ export default function App() {
             {tabBtn('backlog', 'Meu backlog')}
             {tabBtn('catalogo', 'Buscar obras')}
             {tabBtn('integracoes', 'Integrações')}
+            {tabBtn('sincronizacao', 'Sincronização')}
+            {tabBtn('bibliotecas', 'Bibliotecas próprias')}
             {tabBtn('dados', 'Importar / Exportar')}
             {tabBtn('config', 'Configurações')}
           </div>
@@ -539,6 +581,12 @@ export default function App() {
           />
         )}
 
+        {tab === 'sincronizacao' && (
+          <SyncPanel items={items} onItemsChange={setItems} onMessage={setMessage} />
+        )}
+
+        {tab === 'bibliotecas' && <OwnLibraries onMessage={setMessage} />}
+
         {tab === 'dados' && (
           <section className="max-w-2xl space-y-4">
             <h2 className="text-lg font-semibold">Seus dados são seus</h2>
@@ -562,7 +610,7 @@ export default function App() {
               />
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Importação aceita: o JSON exportado pelo app, o CSV exportado pelo app e o CSV oficial do Goodreads (Title, Author, My Rating, Exclusive Shelf). A importação abre uma prévia com detecção de duplicados antes de confirmar.
+              Importação aceita: o JSON exportado pelo app, o CSV exportado pelo app, o CSV oficial do Goodreads (Title, Author, My Rating, Exclusive Shelf), o <strong>ViewingActivity.csv da Netflix</strong> (histórico assistido), o <strong>CSV da Watchlist do IMDb</strong> e o <strong>JSON exportado do Backloggd</strong>. A importação abre uma prévia com detecção de duplicados antes de confirmar.
             </p>
           </section>
         )}

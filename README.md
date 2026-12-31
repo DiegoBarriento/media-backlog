@@ -9,6 +9,7 @@ Gerenciador pessoal de backlog de mídias — jogos, livros, filmes, séries, an
 - **Catálogo com adaptadores:** cada provedor implementa a mesma interface `MediaProvider` (busca/detalhes/importação) e declara suas capacidades. O núcleo do backlog nunca chama um provedor diretamente.
 - **Importar/exportar:** JSON e CSV próprios, e CSV oficial do Goodreads. Seus dados são seus — exporte regularmente.
 - **Integrações (Fase 5):** conecte MyAnimeList, MangaDex, TMDB, Google Books e Steam para importar suas listas com prévia, detecção de duplicados e histórico de importações. OAuth 2.0 com PKCE; tokens ficam no navegador no modo local (com aviso na tela) e a troca de código com segredo acontece no Cloudflare Worker.
+- **Plano de Mídias v2.0:** biblioteca central com identidade única por obra (mesmo título em provedores diferentes não duplica; anime ≠ mangá, filme ≠ série), estado `REVISITING` (relendo/reassistindo), **sincronização retroativa** com modo de simulação e regras de conflito (concluído vence planejado; concluído vs abandonado vai para revisão manual, nunca é decidido sozinho), **bibliotecas próprias** para WEBTOON, Tapas, NamiComi, KariKari, Fliptru, Comikey e Funktoon, identificação por nome com aviso de ambiguidade, e importação Nível B: Netflix (`ViewingActivity.csv`), IMDb (CSV da Watchlist) e Backloggd (JSON). Auditoria das 19 plataformas em `docs/AUDITORIA_PLATAFORMAS.md`.
 - **PWA responsiva:** instalável na tela inicial do celular, tema claro/escuro.
 
 Os dados ficam no seu navegador (localStorage) até você ativar a sincronização na nuvem.
@@ -59,19 +60,24 @@ A troca do código de autorização por um token exige o `client_secret` nesses 
 
 ### O que ainda não é possível
 
-- **AniList como tracker:** os termos proíbem serviços concorrentes de acompanhamento sem autorização expressa.
-- **Crunchyroll / WEBTOON:** sem API pública; os termos restringem coleta automatizada. Use cadastro manual ou importação de CSV/JSON.
+- **AniList como tracker:** os termos da API proíbem expressamente o uso por serviços concorrentes de lista/tracker, backup e coleta em massa — não é destino de registro nem fonte de sincronização. No máximo consulta pontual de identificação.
+- **Crunchyroll / WEBTOON:** sem API pública; os termos restringem coleta automatizada. Use cadastro manual ou importação de CSV/JSON — e, para WEBTOON e as outras 6 plataformas de leitura, as bibliotecas próprias na aba "Bibliotecas próprias".
+- **Tapas:** encerra em **31/mar/2027**. Migre suas séries manualmente para a biblioteca própria antes dessa data; peça cópia dos dados em `feedback@tapas.io`.
+- **Skoob:** os termos vedam bots/scripts/raspagem. Use cadastro manual.
 - **Goodreads:** API descontinuada (sem novas chaves desde 2020). Importe pelo CSV oficial: My Books → Tools → Import and export → Export Library (a importação passa pela prévia, na aba Integrações ou em Importar/Exportar).
-- **Backloggd:** sem API pública documentada. Aceita-se importação de JSON/CSV exportado por você.
-- **Sincronização bidirecional** (alterar o status no app e refletir no provedor): ainda não implementada — a importação é unidirecional e o backlog local é a fonte da verdade.
+- **IMDb:** API oficial é comercial (~US$ 400 mil/ano, só catálogo, sem escrita de listas). Importe a Watchlist pelo CSV oficial.
+- **Backloggd:** sem API pública documentada. Importe o JSON exportado por você.
+- **Sincronização bidirecional** (alterar o status no app e refletir no provedor): ainda não implementada — a sincronização retroativa resolve o estado na biblioteca central; o envio ao provedor é o próximo passo.
 
 ### O que foi deliberadamente NÃO usado
 
-- **AniList como tracker:** os termos proíbem serviços concorrentes de acompanhamento sem autorização expressa.
-- **Crunchyroll / WEBTOON:** sem API pública; os termos restringem coleta automatizada. Use cadastro manual ou importação de CSV/JSON.
-- **IMDb:** API comercial via AWS Data Exchange; o TMDB cobre o catálogo no MVP.
+- **AniList como tracker:** os termos da API proíbem expressamente o uso por serviços concorrentes de lista/tracker, backup e coleta em massa.
+- **Crunchyroll / WEBTOON:** sem API pública; os termos restringem coleta automatizada. Use cadastro manual ou importação de CSV/JSON — e, para WEBTOON e as outras 6 plataformas de leitura, as bibliotecas próprias.
+- **Tapas:** encerra em 31/mar/2027 — migração manual urgente para a biblioteca própria.
+- **Skoob:** os termos vedam bots/scripts/raspagem — cadastro manual.
+- **IMDb:** API comercial (~US$ 400 mil/ano, só catálogo, sem escrita de listas); o TMDB cobre o catálogo e a Watchlist é importada por CSV.
 - **Goodreads:** API descontinuada (sem novas chaves desde 2020). Importe pelo CSV oficial: My Books → Tools → Import and export → Export Library.
-- **Backloggd:** sem API pública documentada. Aceita-se importação de JSON/CSV exportado pelo usuário.
+- **Backloggd:** sem API pública documentada. Importe o JSON exportado pelo usuário.
 
 > Este produto usa a API do TMDB, mas não é endossado ou certificado pelo TMDB.
 
@@ -85,6 +91,14 @@ src/core/connections.ts conexões, tokens (modo local) e histórico de importaç
 src/core/importer.ts    prévia, detecção de duplicados, mesclagem e busca de listas (MAL, MangaDex, TMDB, Google, Steam)
 src/core/storage.ts     persistência local (localStorage)
 src/core/io.ts          importação/exportação JSON/CSV (inclui Goodreads)
+src/core/identity.ts    identidade central da obra, deduplicação entre provedores
+src/core/sync.ts        sincronização retroativa: regras de conflito, simulação, histórico
+src/core/own-libraries.ts bibliotecas próprias (WEBTOON, Tapas, NamiComi, KariKari, Fliptru, Comikey, Funktoon)
+src/core/identify.ts    identificação por nome (agrupa por obra, avisa ambiguidade)
+src/core/exports-import.ts importadores Nível B (Netflix, IMDb, Backloggd)
+src/components/SyncPanel.tsx   aba Sincronização (simulação + aplicação + histórico)
+src/components/OwnLibraries.tsx aba Bibliotecas próprias
+docs/AUDITORIA_PLATAFORMAS.md  auditoria técnica das 19 plataformas (31 dez 2026)
 src/components/ImportPreview.tsx   prévia de importação com seleção e duplicados
 src/components/Integrations.tsx   tela de Integrações (conectar, importar, histórico)
 src/App.tsx             interface (backlog, catálogo, integrações, dados, configurações)
@@ -94,6 +108,7 @@ workers/oauth.ts        Worker de troca de tokens OAuth (MangaDex/Google) e prox
 wrangler.toml           configuração do Worker do IGDB
 wrangler.oauth.toml     configuração do Worker de OAuth/Steam
 scripts/test-phase5.ts  testes da Fase 5 (rode com: npx tsx scripts/test-phase5.ts)
+scripts/test-plano-midias.ts  testes do Plano de Mídias v2.0 (identidade, sync, bibliotecas próprias, Nível B)
 ```
 
 Stack: React + TypeScript + Vite, Tailwind CSS, PWA (vite-plugin-pwa). Backend opcional: Cloudflare Workers + Supabase (PostgreSQL + Auth).
@@ -116,13 +131,14 @@ Stack: React + TypeScript + Vite, Tailwind CSS, PWA (vite-plugin-pwa). Backend o
 
 ## Próximas fases
 
-- Fase 6: dashboard de estatísticas, tags, listas personalizadas, modo offline.
-- Fase 7: testes automatizados, revisão de segurança e publicação.
+- Fase 6: escrita bidirecional (MAL/MangaDex), dashboard de estatísticas, tags, listas personalizadas, modo offline.
+- Fase 7: identificação de múltiplas mídias em imagem/vídeo, segunda verificação por IA, testes automatizados, revisão de segurança e publicação.
 
 ## Testes
 
 ```bash
 npx tsx scripts/test-phase5.ts   # PKCE, duplicados, mesclagem, Goodreads CSV, mapeamento de status
+npx tsx scripts/test-plano-midias.ts   # Plano de Mídias v2.0: identidade, sync, bibliotecas próprias, importadores Nível B
 npm run build                    # tsc + vite build (inclui a PWA)
 ```
 
