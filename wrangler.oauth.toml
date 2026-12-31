@@ -1,0 +1,14 @@
+name = "media-backlog-oauth"
+main = "workers/oauth.ts"
+compatibility_date = "2026-12-31"
+
+# Worker de troca de tokens OAuth (MangaDex/Google) e proxy da Steam.
+# Serviço SEPARADO do Worker do IGDB (wrangler.toml).
+# Deploy: wrangler deploy -c wrangler.oauth.toml
+#
+# Segredos (nunca neste arquivo):
+#   wrangler secret put MANGADEX_CLIENT_ID --config wrangler.oauth.toml
+#   wrangler secret put MANGADEX_CLIENT_SECRET --config wrangler.oauth.toml
+#   wrangler secret put GOOGLE_CLIENT_ID --config wrangler.oauth.toml
+#   wrangler secret put GOOGLE_CLIENT_SECRET --config wrangler.oauth.toml
+#   wrangler secret put STEAM_API_KEY --config wrangler.oauth.toml

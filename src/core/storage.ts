@@ -6,10 +6,26 @@ const SETTINGS_KEY = 'media-backlog:settings:v1'
 export interface Settings {
   tmdbKey: string
   malClientId: string
+  /** Fase 5 — integrações de conta. */
+  mangaDexClientId: string
+  googleClientId: string
+  steamApiKey: string
+  steamId: string
+  /** URL do Cloudflare Worker (troca de tokens MangaDex/Google, proxy Steam/IGDB). */
+  workerUrl: string
   theme: 'light' | 'dark' | 'system'
 }
 
-export const DEFAULT_SETTINGS: Settings = { tmdbKey: '', malClientId: '', theme: 'system' }
+export const DEFAULT_SETTINGS: Settings = {
+  tmdbKey: '',
+  malClientId: '',
+  mangaDexClientId: '',
+  googleClientId: '',
+  steamApiKey: '',
+  steamId: '',
+  workerUrl: '',
+  theme: 'system',
+}
 
 export function loadItems(): BacklogItem[] {
   try {
