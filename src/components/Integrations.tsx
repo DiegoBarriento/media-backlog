@@ -145,7 +145,8 @@ export default function Integrations({ items, settings, onSettingsChange, onImpo
       const pkce = await generatePkce()
       const state = crypto.randomUUID()
       savePendingAuth({ provider: providerId, state, codeVerifier: pkce.verifier, createdAt: Date.now() })
-      const opts = { clientId: credential, redirectUri: redirectUri(), state, codeChallenge: pkce.challenge }
+      // MAL só aceita PKCE "plain" (challenge == verifier); MangaDex/Google usam S256.
+      const opts = { clientId: credential, redirectUri: redirectUri(), state, codeChallenge: providerId === 'myanimelist' ? pkce.verifier : pkce.challenge }
       if (providerId === 'myanimelist') window.location.href = malAuthorizeUrl(opts)
       else if (providerId === 'mangadex') window.location.href = mangaDexAuthorizeUrl(opts)
       else if (providerId === 'googlebooks') window.location.href = googleAuthorizeUrl(opts)

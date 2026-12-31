@@ -80,7 +80,9 @@ export interface AuthorizeOptions {
 
 /** MyAnimeList — OAuth 2.0 com PKCE.
  *  Registrar o app em myanimelist.net/apiconfig e cadastrar o Redirect URI
- *  exatamente como aparece em Configurações (ex.: http://localhost:5173/). */
+ *  exatamente como aparece em Configurações (ex.: http://localhost:5173/).
+ *  O MAL só aceita PKCE "plain": code_challenge == code_verifier (não S256).
+ *  Por isso, quem chama deve passar codeChallenge = verifier. */
 export function malAuthorizeUrl(opts: AuthorizeOptions): string {
   const params = new URLSearchParams({
     response_type: 'code',
@@ -88,7 +90,7 @@ export function malAuthorizeUrl(opts: AuthorizeOptions): string {
     redirect_uri: opts.redirectUri,
     state: opts.state,
     code_challenge: opts.codeChallenge ?? '',
-    code_challenge_method: 'S256',
+    code_challenge_method: 'plain',
   })
   return `https://myanimelist.net/v1/oauth2/authorize?${params.toString()}`
 }
