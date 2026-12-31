@@ -7,7 +7,7 @@
 
 import { groupByIdentity, identityFromNormalized, matchIdentities, sameWork } from '../src/core/identity.ts'
 import { applySyncPlan, planSync, resolveStatus } from '../src/core/sync.ts'
-import { OWN_LIBRARY_PLATFORMS, upsertOwnLibraryItem, type OwnLibraryItem } from '../src/core/own-libraries.ts'
+import { OWN_LIBRARY_PLATFORMS, parseOwnLibraryJson, parseOwnLibraryStatus, upsertOwnLibraryItem, type OwnLibraryItem } from '../src/core/own-libraries.ts'
 import { parseBackloggdJson, parseImdbCsv, parseNetflixCsv } from '../src/core/exports-import.ts'
 import { identifyByName } from '../src/core/identify.ts'
 import type { BacklogItem, MediaProvider, NormalizedMedia } from '../src/core/types.ts'
@@ -90,6 +90,27 @@ const dup = upsertOwnLibraryItem(withOne, { platformId: 'webtoon', mediaType: 'W
 const otherApp = upsertOwnLibraryItem(withOne, { platformId: 'tapas', mediaType: 'WEBTOON', title: 'Lore Olympus', status: 'PLANNED', progressCurrent: 0 })
 check('Bibliotecas próprias: mesmo título no mesmo app não duplica', dup.length === 1, `n=${dup.length}`)
 check('Bibliotecas próprias: mesmo título em app diferente é outro registro', otherApp.length === 2, `n=${otherApp.length}`)
+const tapasJson = JSON.stringify({
+  platformId: 'tapas',
+  items: [
+    { title: 'Série Exemplo A', status: 'lendo', progressCurrent: 42, progressUnit: 'episódios' },
+    { title: 'Série Exemplo B', status: 'para ler' },
+    { title: 'Série Ruim', platformId: 'plataforma-inexistente', status: 'lendo' },
+    { title: '', platformId: 'tapas' },
+  ],
+})
+const tapasImport = parseOwnLibraryJson(tapasJson)
+check('Migração Tapas: importa 2 válidas e lista 2 ignoradas com motivo', tapasImport.rows.length === 2 && tapasImport.errors.length === 2, `rows=${tapasImport.rows.length} errors=${tapasImport.errors.length}`)
+check('Migração Tapas: status em português mapeado (lendo→IN_PROGRESS)', tapasImport.rows[0]?.status === 'IN_PROGRESS' && tapasImport.rows[1]?.status === 'PLANNED')
+check('Migração Tapas: plataforma padrão do arquivo aplicada', tapasImport.rows.every((r) => r.platformId === 'tapas'))
+check('Migração Tapas: status universal e PT aceitos', parseOwnLibraryStatus('REVISITING') === 'REVISITING' && parseOwnLibraryStatus('relendo') === 'REVISITING' && parseOwnLibraryStatus('abandonado') === 'DROPPED')
+let tapasError = ''
+try {
+  parseOwnLibraryJson('{"nada": true}')
+} catch (e) {
+  tapasError = e instanceof Error ? e.message : ''
+}
+check('Migração Tapas: JSON sem lista gera erro explicativo', tapasError.includes('lista'))
 
 // 5. Importadores Nível B
 const netflix = parseNetflixCsv('Title,Date\n"Frieren: Season 1: Episode 1 \\"A Jornada\\"",2026-12-20\n"Frieren: Season 1: Episode 2",2026-12-21\n"Interestelar",2026-12-22\n')
