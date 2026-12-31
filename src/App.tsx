@@ -12,8 +12,21 @@ import {
 import { allProviders } from './core/providers'
 import { loadItems, loadSettings, saveItems, saveSettings, type Settings } from './core/storage'
 import { download, parseImport, toCsv, toJson } from './core/io'
+import { handleOAuthCallback } from './core/oauth'
+import {
+  loadConnections,
+  loadImportHistory,
+  loadTokens,
+  saveConnections,
+  saveImportHistory,
+  saveTokens,
+  tokenFromResponse,
+} from './core/connections'
+import { buildHistoryRecord, mergeCandidates, normalizeTitle, type ImportCandidate } from './core/importer'
+import Integrations from './components/Integrations'
+import ImportPreview from './components/ImportPreview'
 
-type Tab = 'backlog' | 'catalogo' | 'dados' | 'config'
+type Tab = 'backlog' | 'catalogo' | 'integracoes' | 'dados' | 'config'
 
 const EMPTY_FORM = {
   title: '',
@@ -41,10 +54,50 @@ export default function App() {
   const [catalogResults, setCatalogResults] = useState<NormalizedMedia[]>([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [filePreview, setFilePreview] = useState<{ candidates: ImportCandidate[]; filename: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const callbackHandled = useRef(false)
 
   useEffect(() => saveItems(items), [items])
   useEffect(() => saveSettings(settings), [settings])
+
+  // Callback OAuth (MAL / MangaDex / Google / TMDB): ao voltar do
+  // provedor, a URL traz ?code=... ou ?request_token=... — concluir a
+  // conexão uma única vez e limpar a URL.
+  useEffect(() => {
+    if (callbackHandled.current) return
+    callbackHandled.current = true
+    const search = window.location.search
+    if (!search) return
+    void handleOAuthCallback(search, {
+      malClientId: settings.malClientId,
+      tmdbKey: settings.tmdbKey,
+      mangaDexClientId: settings.mangaDexClientId,
+      googleClientId: settings.googleClientId,
+      workerUrl: settings.workerUrl,
+    }).then((result) => {
+      if (!result) return
+      window.history.replaceState({}, '', window.location.pathname)
+      if (result.ok && result.token) {
+        const providerId = result.provider === 'googlebooks' ? 'googlebooks' : result.provider
+        const connections = loadConnections()
+        const tokens = loadTokens()
+        saveConnections([
+          ...connections.filter((c) => c.providerId !== providerId),
+          {
+            providerId,
+            accountLabel: result.token.accountLabel,
+            connectedAt: new Date().toISOString(),
+            expiresAt: result.token.expires_in ? new Date(Date.now() + result.token.expires_in * 1000).toISOString() : undefined,
+          },
+        ])
+        saveTokens({ ...tokens, [providerId]: tokenFromResponse(result.token) })
+        setTab('integracoes')
+      }
+      setMessage(result.message)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const root = document.documentElement
@@ -175,23 +228,48 @@ export default function App() {
     setCatalogLoading(false)
   }
 
+  /** Aplica uma importação já revisada na prévia: mescla, salva o
+   *  histórico e avisa o resultado. */
+  function applyImport(candidates: ImportCandidate[], providerId: string, providerLabel: string) {
+    const result = mergeCandidates(candidates, items)
+    setItems(result.items)
+    const history = loadImportHistory()
+    saveImportHistory([
+      buildHistoryRecord({ provider: providerId, providerLabel, total: candidates.length, result }),
+      ...history,
+    ])
+    setMessage(
+      `${providerLabel}: ${result.added} importado(s), ${result.updated} atualizado(s) (só campos vazios) e ${result.skippedDuplicates} duplicado(s) mantido(s) como estavam.`,
+    )
+  }
+
   function onImportFile(file: File) {
     const reader = new FileReader()
     reader.onload = () => {
       try {
         const imported = parseImport(String(reader.result ?? ''), file.name)
-        let added = 0
-        setItems((prev) => {
-          const keys = new Set(prev.map(itemKey))
-          const fresh = imported.filter((i) => {
-            if (keys.has(itemKey(i))) return false
-            keys.add(itemKey(i))
-            return true
-          })
-          added = fresh.length
-          return [...fresh, ...prev]
-        })
-        setMessage(`${added} item(ns) importado(s) de ${file.name} (${imported.length - added} duplicado(s) ignorado(s)).`)
+        const candidates: ImportCandidate[] = imported.map((i) => ({
+          provider: i.provider,
+          externalId: i.externalId ?? `file:${normalizeTitle(i.title)}`,
+          mediaType: i.mediaType,
+          title: i.title,
+          creators: i.creators,
+          year: i.year,
+          coverUrl: i.coverUrl,
+          externalUrl: i.externalUrl,
+          synopsis: i.synopsis,
+          status: i.status,
+          progressCurrent: i.progressCurrent,
+          progressTotal: i.progressTotal,
+          progressUnit: i.progressUnit,
+          personalRating: i.personalRating,
+          notes: i.notes,
+        }))
+        if (candidates.length === 0) {
+          setMessage('Nenhum item válido encontrado no arquivo.')
+          return
+        }
+        setFilePreview({ candidates, filename: file.name })
       } catch (err) {
         setMessage(`Falha ao importar: ${err instanceof Error ? err.message : 'arquivo inválido'}`)
       }
@@ -226,6 +304,7 @@ export default function App() {
           <div className="flex gap-2">
             {tabBtn('backlog', 'Meu backlog')}
             {tabBtn('catalogo', 'Buscar obras')}
+            {tabBtn('integracoes', 'Integrações')}
             {tabBtn('dados', 'Importar / Exportar')}
             {tabBtn('config', 'Configurações')}
           </div>
@@ -449,6 +528,17 @@ export default function App() {
           </section>
         )}
 
+        {tab === 'integracoes' && (
+          <Integrations
+            items={items}
+            settings={settings}
+            onSettingsChange={setSettings}
+            onImport={applyImport}
+            onImportFile={onImportFile}
+            onMessage={setMessage}
+          />
+        )}
+
         {tab === 'dados' && (
           <section className="max-w-2xl space-y-4">
             <h2 className="text-lg font-semibold">Seus dados são seus</h2>
@@ -472,7 +562,7 @@ export default function App() {
               />
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Importação aceita: o JSON exportado pelo app, o CSV exportado pelo app e o CSV oficial do Goodreads (Title, Author, My Rating, Exclusive Shelf).
+              Importação aceita: o JSON exportado pelo app, o CSV exportado pelo app e o CSV oficial do Goodreads (Title, Author, My Rating, Exclusive Shelf). A importação abre uma prévia com detecção de duplicados antes de confirmar.
             </p>
           </section>
         )}
@@ -496,7 +586,32 @@ export default function App() {
             <label className="flex flex-col gap-1 text-sm">
               Client ID do MyAnimeList (opcional)
               <input value={settings.malClientId} onChange={(e) => setSettings({ ...settings, malClientId: e.target.value.trim() })} placeholder="Client ID da sua aplicação MAL" autoComplete="off" className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700" />
-              <span className="text-xs text-slate-500">Crie uma aplicação em myanimelist.net/apiconfig. Listas pessoais exigem OAuth 2.0 com PKCE (Fase 5).</span>
+              <span className="text-xs text-slate-500">Crie uma aplicação em myanimelist.net/apiconfig. A conexão usa OAuth 2.0 com PKCE (aba Integrações).</span>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Client ID do MangaDex (opcional — exige Worker)
+              <input value={settings.mangaDexClientId} onChange={(e) => setSettings({ ...settings, mangaDexClientId: e.target.value.trim() })} placeholder="Client ID do cliente OAuth MangaDex" autoComplete="off" className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700" />
+              <span className="text-xs text-slate-500">A troca do código exige o Cloudflare Worker, porque o MangaDex pede client_secret.</span>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Client ID do Google (opcional — exige Worker)
+              <input value={settings.googleClientId} onChange={(e) => setSettings({ ...settings, googleClientId: e.target.value.trim() })} placeholder="Client ID OAuth do Google Cloud" autoComplete="off" className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700" />
+              <span className="text-xs text-slate-500">Para importar suas estantes do Google Books. A troca do código exige o Worker.</span>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              SteamID64 (opcional)
+              <input value={settings.steamId} onChange={(e) => setSettings({ ...settings, steamId: e.target.value.trim() })} placeholder="Ex.: 76561198000000000" autoComplete="off" className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700" />
+              <span className="text-xs text-slate-500">Descubra o seu em steamid.io. O perfil precisa estar público, ou use a chave abaixo / o Worker.</span>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Chave da Steam Web API (opcional)
+              <input type="password" value={settings.steamApiKey} onChange={(e) => setSettings({ ...settings, steamApiKey: e.target.value.trim() })} placeholder="Chave gratuita da Steam" autoComplete="off" className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700" />
+              <span className="text-xs text-slate-500">Crie em steamcommunity.com/dev/apikey. Fica só no seu navegador; prefira guardá-la no Worker.</span>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              URL do Cloudflare Worker (opcional)
+              <input value={settings.workerUrl} onChange={(e) => setSettings({ ...settings, workerUrl: e.target.value.trim() })} placeholder="https://media-backlog-oauth.seu-subdominio.workers.dev" autoComplete="off" className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700" />
+              <span className="text-xs text-slate-500">Necessário para MangaDex, Google Books e Steam via chave guardada. Veja workers/oauth.ts e o README.</span>
             </label>
             <p className="text-sm text-slate-500 dark:text-slate-400">
               Sincronização na nuvem (Supabase) e backend (Cloudflare Workers) são opcionais e estão documentados no README. O app funciona totalmente no modo local, sem conta nenhuma.
@@ -504,6 +619,20 @@ export default function App() {
           </section>
         )}
       </main>
+
+      {filePreview && (
+        <ImportPreview
+          title="Revisar antes de importar"
+          providerLabel={`Arquivo ${filePreview.filename}`}
+          candidates={filePreview.candidates}
+          existing={items}
+          onConfirm={(selected) => {
+            applyImport(selected, 'file', `Arquivo ${filePreview.filename}`)
+            setFilePreview(null)
+          }}
+          onCancel={() => setFilePreview(null)}
+        />
+      )}
 
       {editing && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 md:items-center" role="dialog" aria-modal="true" aria-label={`Editar ${editing.title}`}>
